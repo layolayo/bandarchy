@@ -24,6 +24,13 @@ BarWidget {
             ? bar.shell.serviceFor("io.github.layolayo.bandarchy")
             : (pluginApi ? pluginApi.mainInstance : null))
 
+    Binding {
+        target: root.service
+        property: "barSessionLocked"
+        value: Boolean(root.bar && root.bar.sessionLocked)
+        when: root.service !== null && root.service !== undefined
+    }
+
     readonly property bool topBarLedEnabled: {
         try {
             if (root.service && root.service.topBarLedEnabled !== undefined) {

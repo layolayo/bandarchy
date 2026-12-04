@@ -11,7 +11,8 @@ Item {
     visible: false
 
     property var pluginApi: null
-    readonly property bool sessionLocked: Boolean(root.pluginApi && root.pluginApi.shell && root.pluginApi.shell.sessionLocked)
+    property bool barSessionLocked: false
+    readonly property bool sessionLocked: barSessionLocked || Boolean(root.pluginApi && root.pluginApi.shell && root.pluginApi.shell.sessionLocked)
 
     readonly property string baseDir: {
         var u = Qt.resolvedUrl(".").toString()
