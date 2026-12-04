@@ -11,6 +11,7 @@ Item {
     visible: false
 
     property var pluginApi: null
+    readonly property bool sessionLocked: Boolean(root.pluginApi && root.pluginApi.shell && root.pluginApi.shell.sessionLocked)
 
     readonly property string baseDir: {
         var u = Qt.resolvedUrl(".").toString()
@@ -1038,7 +1039,7 @@ Item {
         repeat: false
         onTriggered: {
             cavaProc.running = Qt.binding(function() {
-                return root.activelyPlaying || root.visualiserActive || root.fullscreenVisualiserOpen || (root.externalAudioSyncEnabled && root.topBarLedEnabled)
+                return !root.sessionLocked && (root.activelyPlaying || root.visualiserActive || root.fullscreenVisualiserOpen || (root.externalAudioSyncEnabled && root.topBarLedEnabled))
             })
         }
     }
@@ -1111,7 +1112,8 @@ Item {
     Process {
         id: cavaProc
         command: ["/usr/bin/cava", "-p", root.cavaConfPath]
-        running: root.activelyPlaying || root.visualiserActive || root.fullscreenVisualiserOpen || (root.externalAudioSyncEnabled && root.topBarLedEnabled)
+        running: !root.sessionLocked && (root.activelyPlaying || root.visualiserActive || root.fullscreenVisualiserOpen || (root.externalAudioSyncEnabled && root.topBarLedEnabled))
+        Component.onDestruction: running = false
         stdout: SplitParser {
             onRead: line => {
                 var parts = line.trim().split(";")
