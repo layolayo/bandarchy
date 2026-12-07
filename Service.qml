@@ -12,7 +12,10 @@ Item {
 
     property var pluginApi: null
     property bool barSessionLocked: false
-    readonly property bool sessionLocked: barSessionLocked || Boolean(root.pluginApi && root.pluginApi.shell && root.pluginApi.shell.sessionLocked)
+    property bool ipcSessionLocked: false
+    property bool externalAudioStreamActive: false
+    readonly property bool sessionLocked: barSessionLocked || ipcSessionLocked || Boolean(root.pluginApi && root.pluginApi.shell && root.pluginApi.shell.sessionLocked)
+    readonly property bool shouldRunCava: !root.sessionLocked && (root.activelyPlaying || root.visualiserActive || root.fullscreenVisualiserOpen || (root.externalAudioSyncEnabled && root.topBarLedEnabled && root.externalAudioStreamActive))
 
     readonly property string baseDir: {
         var u = Qt.resolvedUrl(".").toString()
@@ -1040,7 +1043,7 @@ Item {
         repeat: false
         onTriggered: {
             cavaProc.running = Qt.binding(function() {
-                return !root.sessionLocked && (root.activelyPlaying || root.visualiserActive || root.fullscreenVisualiserOpen || (root.externalAudioSyncEnabled && root.topBarLedEnabled))
+                return root.shouldRunCava
             })
         }
     }
@@ -1109,11 +1112,54 @@ Item {
         }
     }
 
-    // Cava 60 FPS 64-band live audio spectrum process
+    // Lightweight probe (every 3s) so cava + PipeWire stay completely idle (0% CPU)
+    // when nothing is playing or when locked (including third-party lock plugins).
+    Process {
+        id: audioStreamProbeProc
+        command: [
+            "bash", "-c",
+            "locked=$(omarchy-shell lock isLocked 2>/dev/null || echo false); " +
+            "if [[ $locked == \"true\" ]]; then echo locked; exit 0; fi; " +
+            "if pactl list sink-inputs 2>/dev/null | grep -q 'Corked: no'; then echo active; else echo idle; fi"
+        ]
+        stdout: SplitParser {
+            onRead: line => {
+                var state = line.trim()
+                if (state === "locked") {
+                    root.ipcSessionLocked = true
+                    root.externalAudioStreamActive = false
+                } else if (state === "active") {
+                    root.ipcSessionLocked = false
+                    root.externalAudioStreamActive = true
+                } else if (state === "idle") {
+                    root.ipcSessionLocked = false
+                    root.externalAudioStreamActive = false
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: audioStreamProbeTimer
+        interval: 3000
+        repeat: true
+        running: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!audioStreamProbeProc.running) audioStreamProbeProc.running = true
+        }
+    }
+
+    // Cava 60 FPS 64-band live audio spectrum process (flock prevents duplicates)
     Process {
         id: cavaProc
-        command: ["/usr/bin/cava", "-p", root.cavaConfPath]
-        running: !root.sessionLocked && (root.activelyPlaying || root.visualiserActive || root.fullscreenVisualiserOpen || (root.externalAudioSyncEnabled && root.topBarLedEnabled))
+        command: [
+            "bash", "-c",
+            "mkdir -p \"${XDG_RUNTIME_DIR:-/tmp}/bandarchy\" && exec flock -n \"${XDG_RUNTIME_DIR:-/tmp}/bandarchy/cava.lock\" /usr/bin/cava -p \"$1\"",
+            "_",
+            root.cavaConfPath
+        ]
+        running: root.shouldRunCava
         Component.onDestruction: running = false
         stdout: SplitParser {
             onRead: line => {
